@@ -13,18 +13,17 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-
 from build_pitcher_k_model import build_table
 from market_source_diagnostics import today_et
 from run_pitcher_k_props import live_features, schedule
 from run_v22_fanduel_paper import (
     MKT,
     F,
+    current_statcast,
+    fit_v22_and_predict,
     freeze,
     pair_fanduel,
     select_candidates,
-    current_statcast,
-    fit_v22_and_predict,
 )
 from test_pitcher_k_ensemble import hgb, specialized_features
 

@@ -7,14 +7,15 @@ as independent bets.
 """
 from __future__ import annotations
 
-from math import exp, floor
-from pathlib import Path
 import re
 import unicodedata
+from math import exp, floor
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
-
-from market_source_diagnostics import implied_prob as valid_implied_prob, is_valid_american_odds, win_profit
+from market_source_diagnostics import implied_prob as valid_implied_prob
+from market_source_diagnostics import is_valid_american_odds, win_profit
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data" / "market" / "pitcher_k_historical_raw.csv"
@@ -48,7 +49,7 @@ def poisson_cdf(k, mu):
 
 def fair_probs(line, mu):
     if abs(line-round(line)) < 1e-9:
-        k = int(round(line))
+        k = round(line)
         pu = poisson_cdf(k-1, mu)
         pp = max(poisson_cdf(k, mu)-poisson_cdf(k-1, mu), 0.0)
         po = 1-poisson_cdf(k, mu)
@@ -112,7 +113,7 @@ def evaluate(raw, base, mode, *, allow_alternate_lines: bool = ALLOW_ALTERNATE_L
     for r in g.itertuples(index=False):
         mo=float(r.market_over_prob_no_vig); mu=float(r.market_under_prob_no_vig)
         if not (np.isfinite(mo) and np.isfinite(mu)): continue
-        po,pu,pp=fair_probs(float(r.line),float(r.projected_k))
+        po, pu, _ = fair_probs(float(r.line), float(r.projected_k))
         oe=po-mo; ue=pu-mu
         side="OVER" if oe>=ue else "UNDER"; edge=max(oe,ue)
         price=float(r.best_over_price if side=="OVER" else r.best_under_price)

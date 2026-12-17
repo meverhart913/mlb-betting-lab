@@ -10,16 +10,15 @@ This is evaluation only. It never places bets.
 """
 from __future__ import annotations
 
-from math import exp, floor
-from pathlib import Path
 import re
 import unicodedata
+from math import exp, floor
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
-
-from build_pitcher_k_model import build_table
-from market_source_diagnostics import implied_prob as valid_implied_prob, is_valid_american_odds, win_profit
+from market_source_diagnostics import implied_prob as valid_implied_prob
+from market_source_diagnostics import is_valid_american_odds, win_profit
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "outputs"
@@ -58,7 +57,7 @@ def poisson_cdf(k: int, mu: float) -> float:
 
 def fair_probs(line: float, mu: float):
     if abs(line - round(line)) < 1e-9:
-        k = int(round(line))
+        k = round(line)
         p_under = poisson_cdf(k - 1, mu)
         p_push = max(poisson_cdf(k, mu) - poisson_cdf(k - 1, mu), 0.0)
         p_over = 1.0 - poisson_cdf(k, mu)

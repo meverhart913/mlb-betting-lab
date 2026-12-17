@@ -5,16 +5,21 @@ Rules are frozen in docs/FANDUEL_PROSPECTIVE_PROTOCOL.md.
 """
 from __future__ import annotations
 
-from math import floor
-from pathlib import Path
 import re
 import unicodedata
+from math import floor
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
-
 from build_pitcher_k_model import build_table
 from market_source_diagnostics import is_valid_american_odds, today_et
-from run_pitcher_k_props import live_features, poisson_cdf, schedule, selected_component_weight
+from run_pitcher_k_props import (
+    live_features,
+    poisson_cdf,
+    schedule,
+    selected_component_weight,
+)
 from test_pitcher_k_ensemble import hgb, specialized_features
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -38,7 +43,7 @@ def profit_for_win(price):
 
 def fair_probs(line,mu):
     if abs(line-round(line))<1e-9:
-        k=int(round(line)); pu=poisson_cdf(k-1,mu); pp=max(poisson_cdf(k,mu)-poisson_cdf(k-1,mu),0.0); po=1-poisson_cdf(k,mu)
+        k=round(line); pu=poisson_cdf(k-1,mu); pp=max(poisson_cdf(k,mu)-poisson_cdf(k-1,mu),0.0); po=1-poisson_cdf(k,mu)
     else:
         cut=floor(line); pu=poisson_cdf(cut,mu); pp=0.0; po=1-pu
     return float(po),float(pu),float(pp)

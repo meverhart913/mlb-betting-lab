@@ -67,6 +67,7 @@ class FanDuelClvArchiveIntegrityTests(unittest.TestCase):
             t = Path(tmp)
             history = t / "history.csv"
             logs = t / "logs.csv"
+            games = t / "games.csv"
             archive = t / "archive"
             out = t / "out"
             day = archive / "2026-08-29"
@@ -84,6 +85,7 @@ class FanDuelClvArchiveIntegrityTests(unittest.TestCase):
                 "date": "2026-08-29", "game_id": 1, "pitcher_id": 10,
                 "pitcher_name": "Test Pitcher", "strikeouts": 6, "is_starter": 1,
             }]).to_csv(logs, index=False)
+            pd.DataFrame([{"game_id": 1, "status": "Final"}]).to_csv(games, index=False)
             wrong = self._row(-150)
             wrong["event_id"] = "different-event"
             wrong["collected_at_utc"] = "2026-08-29T21:00:00Z"
@@ -92,6 +94,7 @@ class FanDuelClvArchiveIntegrityTests(unittest.TestCase):
             with (
                 patch.object(grader, "HISTORY", history),
                 patch.object(grader, "LOG", logs),
+                patch.object(grader, "GAMES", games),
                 patch.object(grader, "ARCHIVE", archive),
                 patch.object(grader, "OUT", out),
                 patch.object(grader, "GRADED", out / "graded.csv"),

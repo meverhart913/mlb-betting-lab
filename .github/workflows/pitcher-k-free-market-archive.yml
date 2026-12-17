@@ -5,9 +5,7 @@ on:
     branches: [main]
     paths: ['.github/workflows/pitcher-k-free-market-archive.yml']
   schedule:
-    # Hourly snapshots from late morning through late evening Eastern during DST.
-    # This improves pregame timing coverage and gives us useful FanDuel CLV paths
-    # while remaining far below the free sample request allowance.
+    # Draft proposal: hourly snapshots from late morning through late evening Eastern during regular season (Apr-Oct).
     - cron: '30 0-2,14-23 * 4-10 *'
   workflow_dispatch:
 
@@ -27,21 +25,41 @@ jobs:
           python-version: '3.12'
           cache: pip
       - run: pip install -r requirements.txt
+      - name: Check MLB regular-season slate (Eastern)
+        id: slate
+        shell: bash
+        run: |
+          HAS_GAMES="$(python python/check_mlb_slate.py)"
+          echo "has_games=$HAS_GAMES" >> "$GITHUB_OUTPUT"
+          echo "Has regular-season MLB games today: $HAS_GAMES"
       - name: Fetch free PropLine pitcher-K sample
+        if: steps.slate.outputs.has_games == 'true'
         run: python python/fetch_propline_sample.py
       - name: Archive normalized sample
+        if: steps.slate.outputs.has_games == 'true'
         shell: bash
         run: |
           read DAY STAMP <<< "$(python - <<'PY'
           import pandas as pd
-          from datetime import datetime, timezone
+          from datetime import UTC, datetime
           p='data/market/pitcher_k_historical_raw.csv'
-          d=pd.read_csv(p)
-          day=str(pd.to_datetime(d['date']).dt.date.max())
-          stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-          print(day, stamp)
+          try:
+              d=pd.read_csv(p)
+          except Exception:
+              d=pd.DataFrame()
+          day = ''
+          if not d.empty and 'date' in d.columns:
+              parsed = pd.to_datetime(d['date'], errors='coerce').dropna()
+              if not parsed.empty:
+                  day = parsed.dt.date.max().isoformat()
+          stamp=datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')
+          print(day or 'INVALID', stamp)
           PY
           )"
+          if [ "$DAY" = "INVALID" ] || [ -z "$DAY" ] || [ "$DAY" = "nan" ] || [ "$DAY" = "NaT" ]; then
+            echo 'No valid snapshot date returned; skipping archive commit (prevents free_archive/nan).'
+            exit 0
+          fi
           mkdir -p "data/market/free_archive/${DAY}"
           cp data/market/pitcher_k_historical_raw.csv "data/market/free_archive/${DAY}/propline_pitcher_k_${STAMP}.csv"
           git config user.name 'github-actions[bot]'

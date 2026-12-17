@@ -11,23 +11,22 @@ This script never places a wager.
 """
 from __future__ import annotations
 
-from math import exp, floor
-from pathlib import Path
 import re
 import unicodedata
+from math import exp, floor
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import requests
-
 from build_pitcher_k_model import build_table
+from market_source_diagnostics import implied_prob as valid_implied_prob
 from market_source_diagnostics import (
-    implied_prob as valid_implied_prob,
     is_valid_american_odds,
     today_et,
     two_sided_no_vig,
-    win_profit as valid_win_profit,
 )
+from market_source_diagnostics import win_profit as valid_win_profit
 from run_pitcher_k_props import live_features, schedule
 from test_pitcher_k_ensemble import hgb, specialized_features
 
@@ -77,7 +76,7 @@ def poisson_cdf(k: int, mu: float) -> float:
 
 def fair_probs(line: float, mu: float):
     if abs(line - round(line)) < 1e-9:
-        k = int(round(line))
+        k = round(line)
         p_under = poisson_cdf(k - 1, mu)
         p_push = max(poisson_cdf(k, mu) - poisson_cdf(k - 1, mu), 0.0)
         p_over = 1.0 - poisson_cdf(k, mu)

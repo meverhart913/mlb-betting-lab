@@ -4,8 +4,8 @@ Used by V2 so a late-afternoon lineup run can reuse the noon sportsbook snapshot
 without spending more Odds API credits. Stale prior-day data is rejected.
 """
 from pathlib import Path
-import pandas as pd
 
+import pandas as pd
 from market_source_diagnostics import today_et
 
 ROOT = Path(__file__).resolve().parents[1]

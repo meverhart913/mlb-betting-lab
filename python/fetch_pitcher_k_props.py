@@ -8,15 +8,14 @@ API quota exhaustion or source errors are never conflated with an empty market.
 """
 from __future__ import annotations
 
-from datetime import UTC, datetime
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
 import requests
-
 from market_source_diagnostics import (
     EMPTY_PROPS_CONSENSUS_COLUMNS,
     EMPTY_PROPS_RAW_COLUMNS,
@@ -115,7 +114,7 @@ def main() -> None:
         payload_events = r.json()
         if not isinstance(payload_events, list):
             schema_error = True
-            raise ValueError("Unexpected Odds API /events response shape")
+            raise TypeError("Unexpected Odds API /events response shape")
 
         dated_events = []
         for e in payload_events:
@@ -155,7 +154,7 @@ def main() -> None:
             payload = q.json()
             if not isinstance(payload, dict):
                 schema_error = True
-                raise ValueError(f"Unexpected Odds API event payload for {eid}")
+                raise TypeError(f"Unexpected Odds API event payload for {eid}")
             http_status = 200
             commence = payload.get("commence_time") or event_commence
             for book in payload.get("bookmakers", []):
@@ -270,17 +269,18 @@ def main() -> None:
     wide["over_prob_no_vig"] = np.where(valid_two_sided, wide["over_implied"] / denom, np.nan)
     wide["under_prob_no_vig"] = np.where(valid_two_sided, wide["under_implied"] / denom, np.nan)
 
+    def _best_side(group_df: pd.DataFrame, col: str):
+        x = pd.to_numeric(group_df.get(col), errors="coerce")
+        if x.notna().sum() == 0:
+            return (float("nan"), None)
+        idx = x.idxmax()
+        return float(x.loc[idx]), str(group_df.loc[idx, "sportsbook"])
+
     rows2 = []
     group_cols = ["date", "event_id", "away_team", "home_team", "pitcher_name", "line"]
     for keys, g in wide.groupby(group_cols, dropna=False):
-        def best(col):
-            x = pd.to_numeric(g.get(col), errors="coerce")
-            if x.notna().sum() == 0:
-                return (float("nan"), None)
-            idx = x.idxmax()
-            return float(x.loc[idx]), str(g.loc[idx, "sportsbook"])
-        bo, bob = best("over")
-        bu, bub = best("under")
+        bo, bob = _best_side(g, "over")
+        bu, bub = _best_side(g, "under")
         over_cons = pd.to_numeric(g["over_prob_no_vig"], errors="coerce").median()
         under_cons = pd.to_numeric(g["under_prob_no_vig"], errors="coerce").median()
         if pd.notna(over_cons) and not (0.02 <= over_cons <= 0.98):

@@ -1,9 +1,14 @@
-import csv
 import tempfile
 import unittest
 from pathlib import Path
 
-from mlb_lab.core import Observation, analyze, fair_implied_probability, load_csv, wilson_interval
+from mlb_lab.core import (
+    Observation,
+    analyze,
+    fair_implied_probability,
+    load_csv,
+    wilson_interval,
+)
 
 
 class CoreTests(unittest.TestCase):

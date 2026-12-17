@@ -18,9 +18,9 @@ on:
       - 'python/prepare_free_pitcher_k_backtest.py'
       - 'python/backtest_pitcher_k_market.py'
       - 'data/market/free_pitcher_k_archive_graded.csv'
-  # Regenerate durable baseline artifacts monthly so live workflows never depend on expired Actions output.
-  schedule:
-    - cron: '20 9 1 * *'
+  # Draft proposal: seasonal baseline cron paused during off-season / V2.2 freeze.
+  # schedule:
+  #   - cron: '20 9 1 * *'
   workflow_dispatch:
 jobs:
   historical-data:

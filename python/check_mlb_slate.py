@@ -4,7 +4,6 @@ from __future__ import annotations
 import argparse
 
 import requests
-
 from market_source_diagnostics import today_et
 
 

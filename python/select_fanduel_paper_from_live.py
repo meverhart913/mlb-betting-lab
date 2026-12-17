@@ -7,13 +7,13 @@ records distinguishing quota/source failures from genuinely empty market boards.
 """
 from __future__ import annotations
 
-from datetime import datetime
 import json
+from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-
+import run_v22_fanduel_paper as v22
 from market_source_diagnostics import (
     QUOTA_STATUSES,
     SOURCE_FAILURE_STATUSES,
@@ -23,8 +23,14 @@ from market_source_diagnostics import (
     read_source_diagnostics,
     today_et,
 )
-import run_v22_fanduel_paper as v22
-from run_v22_fanduel_paper import AUDIT_OUT, HISTORY, MKT, freeze, pair_fanduel, select_candidates
+from run_v22_fanduel_paper import (
+    AUDIT_OUT,
+    HISTORY,
+    MKT,
+    freeze,
+    pair_fanduel,
+    select_candidates,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJ = ROOT / "outputs/fanduel_pitcher_k_live_projections.csv"
@@ -49,7 +55,8 @@ def write_cycle_audit(day: str, status: str, **fields) -> Path:
     with out.open("x", encoding="utf-8") as f:
         json.dump(payload, f, indent=2, sort_keys=True, default=str)
         f.write("\n")
-    print(f"Persisted FanDuel cycle audit -> {out.relative_to(ROOT)}")
+    rel = out.relative_to(ROOT) if out.is_relative_to(ROOT) else out
+    print(f"Persisted FanDuel cycle audit -> {rel}")
     return out
 
 
@@ -166,9 +173,13 @@ def rejection_component_counts(audited: pd.DataFrame) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def resolve_empty_market_reason(default_reason: str, *, diag_path: Path = DIAG) -> tuple[str, dict[str, object] | None]:
+def resolve_empty_market_reason(
+    default_reason: str,
+    *,
+    diag_path: Path | None = None,
+) -> tuple[str, dict[str, object] | None]:
     """Translate recorded source/quota state into accurate non-conflated NO_PAPER reason."""
-    diag = read_source_diagnostics(diag_path)
+    diag = read_source_diagnostics(DIAG if diag_path is None else diag_path)
     if not diag:
         return default_reason, None
     source_status = str(diag.get("source_status") or "").strip().upper()

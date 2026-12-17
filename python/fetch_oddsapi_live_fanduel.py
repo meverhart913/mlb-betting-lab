@@ -9,13 +9,12 @@ empty CSVs so downstream consumers never hit EmptyDataError.
 from __future__ import annotations
 
 import argparse
-from datetime import UTC, datetime
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
 import requests
-
 from market_source_diagnostics import (
     EMPTY_LIVE_FANDUEL_COLUMNS,
     QUOTA_STATUSES,
@@ -94,7 +93,7 @@ def _persist_outputs(
         "events_checked": checked,
         "events_skipped_for_quota": skipped_quota,
         "markets": markets,
-        "fanduel_outcome_rows": int(len(z)),
+        "fanduel_outcome_rows": len(z),
         "credits_used": used_total,
         "credits_remaining_start": remaining_start,
         "credits_remaining_end": last_remaining,
@@ -158,7 +157,7 @@ def fetch_fanduel_oddsapi(*, allow_quota_exit_zero: bool = False) -> tuple[str, 
         payload_events = ev.json()
         if not isinstance(payload_events, list):
             schema_error = True
-            raise ValueError("Unexpected Odds API /events response shape")
+            raise TypeError("Unexpected Odds API /events response shape")
 
         events = []
         for e in payload_events:
@@ -209,7 +208,7 @@ def fetch_fanduel_oddsapi(*, allow_quota_exit_zero: bool = False) -> tuple[str, 
             payload = q.json()
             if not isinstance(payload, dict):
                 schema_error = True
-                raise ValueError(f"Unexpected Odds API event payload shape for {eid}")
+                raise TypeError(f"Unexpected Odds API event payload shape for {eid}")
             http_status = 200
             for book in payload.get("bookmakers", []):
                 if (

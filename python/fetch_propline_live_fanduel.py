@@ -7,14 +7,13 @@ American odds before saving usable O/U rows.
 from __future__ import annotations
 
 import argparse
-from datetime import UTC, datetime
 import os
-from pathlib import Path
 import re
+from datetime import UTC, datetime
+from pathlib import Path
 
 import pandas as pd
 import requests
-
 from market_source_diagnostics import (
     EMPTY_LIVE_FANDUEL_COLUMNS,
     SOURCE_FAILURE_STATUSES,
@@ -101,8 +100,8 @@ def _persist_propline(
         "events_returned": total_events,
         "eligible_events": selected_events,
         "events_checked": events_checked,
-        "fanduel_outcome_rows": int(len(z)),
-        "usable_ou_rows": int(len(usable)),
+        "fanduel_outcome_rows": len(z),
+        "usable_ou_rows": len(usable),
         "milestone_rows": milestones,
         "rate_limit_remaining_header": remaining_header or "unknown",
         "error": error_message or "",
@@ -148,7 +147,7 @@ def fetch_propline_live() -> tuple[str, pd.DataFrame]:
             events_payload = events_payload.get("events", events_payload.get("data", []))
         if not isinstance(events_payload, list):
             source_status = STATUS_SOURCE_SCHEMA_ERROR
-            raise ValueError("Unexpected PropLine events response shape")
+            raise TypeError("Unexpected PropLine events response shape")
         events_list = events_payload
 
         for ev in events_list:
