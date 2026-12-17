@@ -9,13 +9,13 @@ Research only. This script never places a wager.
 """
 from __future__ import annotations
 
-from datetime import date
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from build_pitcher_k_model import build_table
+from market_source_diagnostics import today_et
 from run_pitcher_k_props import live_features, schedule
 from run_v22_fanduel_paper import (
     MKT,
@@ -117,7 +117,7 @@ def hybrid_predictions(day: str) -> pd.DataFrame:
 
 
 def main() -> None:
-    day = date.today().isoformat()
+    day = today_et()
     if not MKT.exists() or MKT.stat().st_size == 0:
         print(f"No current FanDuel market file with rows for {day}; normal early-day/no-market state.")
         return

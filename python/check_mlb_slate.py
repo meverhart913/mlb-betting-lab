@@ -1,14 +1,16 @@
 """Print true when the target date has at least one MLB regular-season game."""
 from __future__ import annotations
 
-from datetime import date
 import argparse
+
 import requests
+
+from market_source_diagnostics import today_et
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--date", default=date.today().isoformat())
+    ap.add_argument("--date", default=today_et())
     args = ap.parse_args()
     r = requests.get(
         "https://statsapi.mlb.com/api/v1/schedule",

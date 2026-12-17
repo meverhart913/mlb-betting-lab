@@ -3,9 +3,10 @@
 Used by V2 so a late-afternoon lineup run can reuse the noon sportsbook snapshot
 without spending more Odds API credits. Stale prior-day data is rejected.
 """
-from datetime import date
 from pathlib import Path
 import pandas as pd
+
+from market_source_diagnostics import today_et
 
 ROOT = Path(__file__).resolve().parents[1]
 CURRENT = ROOT / "data" / "current"
@@ -14,9 +15,12 @@ OUT = CURRENT / "pitcher_k_props.csv"
 
 
 def main() -> None:
-    if not HISTORY.exists():
+    if not HISTORY.exists() or HISTORY.stat().st_size == 0:
         raise SystemExit("No cached pitcher_k_props_history.csv is available.")
-    h = pd.read_csv(HISTORY, low_memory=False)
+    try:
+        h = pd.read_csv(HISTORY, low_memory=False)
+    except pd.errors.EmptyDataError as exc:
+        raise SystemExit("Cached pitcher K prop history is empty.") from exc
     if h.empty:
         raise SystemExit("Cached pitcher K prop history is empty.")
     h["snapshot_time_et"] = pd.to_datetime(h["snapshot_time_et"], errors="coerce")
@@ -24,7 +28,7 @@ def main() -> None:
     if h.empty:
         raise SystemExit("Cached pitcher K prop history has no valid snapshot timestamps.")
 
-    today = date.today().isoformat()
+    today = today_et()
     d = h[h["date"].astype(str).eq(today)].copy()
     if d.empty:
         latest_date = str(h.sort_values("snapshot_time_et").iloc[-1]["date"])
