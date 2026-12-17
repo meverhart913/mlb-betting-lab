@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import csv
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
 
 
 @dataclass(frozen=True)
@@ -62,9 +62,11 @@ def load_csv(path: str | Path, feature_names: list[str]) -> list[Observation]:
 
 
 def fair_implied_probability(odds: float, opposite_odds: float | None) -> float:
-    offered = 1 / odds
     if opposite_odds is None:
-        return offered
+        raise ValueError("Two-sided market quotes (both odds and opposite_odds) are required for no-vig implied probability.")
+    if not (math.isfinite(odds) and math.isfinite(opposite_odds)) or odds <= 1.0 or opposite_odds <= 1.0:
+        raise ValueError("Decimal odds and opposite_odds must be finite and greater than 1.0.")
+    offered = 1 / odds
     return offered / (offered + 1 / opposite_odds)
 
 
@@ -133,6 +135,8 @@ def backtest_market(
         if model is None or (index - warmup) % refit_every == 0:
             model = _fit(rows[:index])
         row = rows[index]
+        if row.opposite_odds is None:
+            continue
         probability = _predict(model, row.features)
         implied = fair_implied_probability(row.odds, row.opposite_odds)
         ev = probability * row.odds - 1

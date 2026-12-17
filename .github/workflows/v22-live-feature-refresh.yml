@@ -40,7 +40,6 @@ jobs:
           mkdir -p parts/statcast parts/matchup data/features
           gh run download "$RUN_ID" -n v22-statcast-2026 -D parts/statcast
           gh run download "$RUN_ID" -n v22-matchup-2026 -D parts/matchup
-          find parts/statcast -type f -name 'statcast_pitcher_*.csv' -first 2>/dev/null || true
           SC="$(find parts/statcast -type f -name 'statcast_pitcher_*.csv' | head -n 1)"
           BH="$(find parts/matchup -type f -name 'batter_hand_*.csv' | head -n 1)"
           test -n "$SC" && test -n "$BH"
@@ -53,7 +52,8 @@ jobs:
         run: |
           python - <<'PY' >> "$GITHUB_OUTPUT"
           import pandas as pd
-          from datetime import date,timedelta
+          from datetime import date, datetime, timedelta
+          from zoneinfo import ZoneInfo
           sc=pd.read_csv('data/features/statcast_pitcher_daily_2026.csv',low_memory=False)
           bh=pd.read_csv('data/features/batter_k_by_pitcher_hand_daily_2026.csv',low_memory=False)
           mx=[]
@@ -61,7 +61,7 @@ jobs:
               d=pd.to_datetime(df[col],errors='coerce').max()
               if pd.notna(d): mx.append(d.date())
           start=(min(mx)+timedelta(days=1)) if mx else date(2026,3,15)
-          end=date.today()-timedelta(days=1)
+          end=datetime.now(ZoneInfo('America/New_York')).date()-timedelta(days=1)
           print(f'start={start.isoformat()}')
           print(f'end={end.isoformat()}')
           print(f'needs_refresh={str(start<=end).lower()}')

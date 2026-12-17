@@ -7,7 +7,7 @@ rather than inventing or retrospectively using a lineup.
 """
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import time
@@ -15,6 +15,8 @@ import time
 import numpy as np
 import pandas as pd
 import requests
+
+from market_source_diagnostics import today_et_date
 
 ROOT = Path(__file__).resolve().parents[1]
 CURRENT = ROOT / "data" / "current"
@@ -82,8 +84,9 @@ def append_history(fresh: pd.DataFrame) -> None:
 
 
 def main() -> None:
-    day = date.today().isoformat()
-    season = date.today().year
+    et_today = today_et_date()
+    day = et_today.isoformat()
+    season = et_today.year
     snapshot_dt = datetime.now(ET)
     snapshot = snapshot_dt.isoformat(timespec="minutes")
     snapshot_utc = pd.Timestamp(snapshot_dt).tz_convert("UTC")

@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'mlb_lab/**'
       - 'python/**'
       - 'tests/**'
       - 'requirements.txt'
@@ -11,6 +12,7 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'mlb_lab/**'
       - 'python/**'
       - 'tests/**'
       - 'requirements.txt'
@@ -27,6 +29,6 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - name: Compile Python source
-        run: python -m compileall -q python tests
+        run: python -m compileall -q mlb_lab python tests
       - name: Run unit tests
         run: python -m unittest discover -s tests -v

@@ -11,17 +11,22 @@ This script never places a wager.
 """
 from __future__ import annotations
 
-from datetime import date
-from math import exp, floor
-from pathlib import Path
 import re
 import unicodedata
+from math import exp, floor
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import requests
-
 from build_pitcher_k_model import build_table
+from market_source_diagnostics import implied_prob as valid_implied_prob
+from market_source_diagnostics import (
+    is_valid_american_odds,
+    today_et,
+    two_sided_no_vig,
+)
+from market_source_diagnostics import win_profit as valid_win_profit
 from run_pitcher_k_props import live_features, schedule
 from test_pitcher_k_ensemble import hgb, specialized_features
 
@@ -32,8 +37,12 @@ MKT = D / "market" / "pitcher_k_historical_raw.csv"
 OUT = ROOT / "outputs"
 CURRENT = D / "current"
 HISTORY = CURRENT / "fanduel_pitcher_k_paper_history.csv"
+FROZEN_V22_HISTORY = CURRENT / "fanduel_pitcher_k_paper_history.csv"
 TODAY_OUT = OUT / "fanduel_pitcher_k_paper_today.csv"
 AUDIT_OUT = OUT / "fanduel_pitcher_k_all_candidates.csv"
+
+V22_PAPER_FROZEN = True
+ALLOW_ALTERNATE_LINES = False
 
 # A snapshot is eligible for freezing when it is close enough to first pitch to
 # make confirmed lineups plausible, while still leaving normal bet-entry time.
@@ -47,14 +56,11 @@ def norm_name(v) -> str:
 
 
 def implied_prob(price: float) -> float:
-    x = float(price)
-    if x > 0:
-        return 100.0 / (x + 100.0)
-    return -x / (-x + 100.0)
+    return valid_implied_prob(price)
 
 
 def win_profit(price: float) -> float:
-    return float(price) / 100.0 if price > 0 else 100.0 / (-float(price))
+    return valid_win_profit(price)
 
 
 def poisson_cdf(k: int, mu: float) -> float:
@@ -70,7 +76,7 @@ def poisson_cdf(k: int, mu: float) -> float:
 
 def fair_probs(line: float, mu: float):
     if abs(line - round(line)) < 1e-9:
-        k = int(round(line))
+        k = round(line)
         p_under = poisson_cdf(k - 1, mu)
         p_push = max(poisson_cdf(k, mu) - poisson_cdf(k - 1, mu), 0.0)
         p_over = 1.0 - poisson_cdf(k, mu)
@@ -280,8 +286,15 @@ def fit_v22_and_predict(day: str) -> pd.DataFrame:
     return live
 
 
-def pair_fanduel(raw: pd.DataFrame, day: str) -> pd.DataFrame:
+def pair_fanduel(
+    raw: pd.DataFrame,
+    day: str,
+    *,
+    allow_alternate_lines: bool = ALLOW_ALTERNATE_LINES,
+) -> pd.DataFrame:
     z = raw.copy()
+    if "market_key" in z.columns and not allow_alternate_lines:
+        z = z[~z["market_key"].astype(str).str.lower().eq("pitcher_strikeouts_alternate")].copy()
     z["sportsbook"] = z.sportsbook.astype(str).str.lower()
     z["side"] = z.side.astype(str).str.lower()
     z["date"] = pd.to_datetime(z.date, errors="coerce").dt.date.astype("string")
@@ -295,13 +308,20 @@ def pair_fanduel(raw: pd.DataFrame, day: str) -> pd.DataFrame:
         & z.date.eq(day)
         & z.side.isin(["over", "under"])
         & z.line.notna()
-        & z.price.notna()
+        & z.price.map(is_valid_american_odds)
     ].copy()
     if z.empty:
         return z
     idx = ["date", "event_id", "name_key", "pitcher_name", "line", "commence_time_utc", "collected_at_utc"]
     w = z.pivot_table(index=idx, columns="side", values="price", aggfunc="last").reset_index()
     w = w.rename(columns={"over": "over_price", "under": "under_price"})
+    for col in ("over_price", "under_price"):
+        if col not in w.columns:
+            w[col] = np.nan
+    w["two_sided_quote"] = (
+        w["over_price"].map(is_valid_american_odds)
+        & w["under_price"].map(is_valid_american_odds)
+    )
     return w
 
 
@@ -318,18 +338,20 @@ def select_candidates(market: pd.DataFrame, projections: pd.DataFrame) -> pd.Dat
         po, pu, pp = fair_probs(float(r.line), float(r.projected_k))
         op = float(r.over_price) if pd.notna(r.over_price) else np.nan
         up = float(r.under_price) if pd.notna(r.under_price) else np.nan
-        oi = implied_prob(op) if np.isfinite(op) else np.nan
-        ui = implied_prob(up) if np.isfinite(up) else np.nan
-        if np.isfinite(oi) and np.isfinite(ui) and oi + ui > 0:
-            onv = oi / (oi + ui)
-            unv = ui / (oi + ui)
-        else:
-            onv, unv = oi, ui
+        onv, unv = two_sided_no_vig(op, up)
+        two_sided = bool(
+            is_valid_american_odds(op)
+            and is_valid_american_odds(up)
+            and np.isfinite(onv)
+            and np.isfinite(unv)
+        )
         options = []
-        if np.isfinite(op):
-            options.append(("OVER", op, po, onv, po * win_profit(op) - pu))
-        if np.isfinite(up):
-            options.append(("UNDER", up, pu, unv, pu * win_profit(up) - po))
+        if is_valid_american_odds(op):
+            ev_over = po * win_profit(op) - pu if two_sided else np.nan
+            options.append(("OVER", op, po, onv, ev_over))
+        if is_valid_american_odds(up):
+            ev_under = pu * win_profit(up) - po if two_sided else np.nan
+            options.append(("UNDER", up, pu, unv, ev_under))
         for side, price, pwin, market_p, ev in options:
             rows.append({
                 "date": r.date,
@@ -342,9 +364,10 @@ def select_candidates(market: pd.DataFrame, projections: pd.DataFrame) -> pd.Dat
                 "fanduel_price": price,
                 "fanduel_implied_prob": implied_prob(price),
                 "fanduel_no_vig_prob": market_p,
+                "two_sided_quote": two_sided,
                 "model_win_prob": pwin,
                 "push_prob": pp,
-                "model_market_edge": pwin - market_p if np.isfinite(market_p) else np.nan,
+                "model_market_edge": pwin - market_p if two_sided and np.isfinite(market_p) else np.nan,
                 "expected_profit_per_unit": ev,
                 "projected_k": r.projected_k,
                 "projected_bf": r.projected_bf,
@@ -360,7 +383,7 @@ def select_candidates(market: pd.DataFrame, projections: pd.DataFrame) -> pd.Dat
     return pd.DataFrame(rows)
 
 
-def freeze(candidates: pd.DataFrame) -> pd.DataFrame:
+def freeze(candidates: pd.DataFrame, *, allow_frozen_write: bool = False) -> pd.DataFrame:
     CURRENT.mkdir(parents=True, exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
     if candidates.empty:
@@ -368,10 +391,17 @@ def freeze(candidates: pd.DataFrame) -> pd.DataFrame:
         return pd.DataFrame()
     candidates.to_csv(AUDIT_OUT, index=False)
 
+    if V22_PAPER_FROZEN and not allow_frozen_write and HISTORY.resolve() == FROZEN_V22_HISTORY.resolve():
+        pd.DataFrame().to_csv(TODAY_OUT, index=False)
+        print("V2.2 FanDuel paper ledger is frozen; refusing new canonical ledger writes.")
+        return pd.DataFrame()
+
     eligible = candidates[candidates.timing_eligible].copy()
+    if "two_sided_quote" in eligible.columns:
+        eligible = eligible[eligible["two_sided_quote"].fillna(False)].copy()
     if eligible.empty:
         pd.DataFrame().to_csv(TODAY_OUT, index=False)
-        print("No FanDuel candidates are inside the frozen decision window.")
+        print("No two-sided FanDuel candidates are inside the frozen decision window.")
         return pd.DataFrame()
 
     # Highest actual expected value, not largest projection difference.
@@ -412,7 +442,10 @@ def freeze(candidates: pd.DataFrame) -> pd.DataFrame:
 
 
 def main():
-    day = date.today().isoformat()
+    if V22_PAPER_FROZEN:
+        print("V2.2 FanDuel paper model is frozen; no new live selections allowed.")
+        return
+    day = today_et()
     if not MKT.exists():
         raise SystemExit("Missing current normalized market; run fetch_propline_sample.py first.")
     raw = pd.read_csv(MKT, low_memory=False)

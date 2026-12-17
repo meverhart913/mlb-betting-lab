@@ -4,8 +4,9 @@ on:
   push:
     branches: [main]
     paths: ['.github/workflows/batter-history-backfill.yml']
-  schedule:
-    - cron: '0 * * * *'
+  # Draft proposal: hourly backfill cron disabled during off-season / maintenance freeze.
+  # schedule:
+  #   - cron: '0 * * * *'
   workflow_dispatch:
 
 concurrency:

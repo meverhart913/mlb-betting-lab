@@ -6,7 +6,7 @@ Only games explicitly reported as final by MLB are allowed into result logs.
 """
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 from pathlib import Path
 import argparse
 import time
@@ -15,6 +15,7 @@ import pandas as pd
 import requests
 
 from download_mlb_enrichment import extract
+from market_source_diagnostics import today_et_date
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
@@ -84,7 +85,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--lookback-days", type=int, default=4)
     args = ap.parse_args()
-    end = date.today()
+    end = today_et_date()
     start = end - timedelta(days=max(args.lookback_days, 1))
 
     game_rows = schedule(start.isoformat(), end.isoformat())

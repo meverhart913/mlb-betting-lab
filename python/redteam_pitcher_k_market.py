@@ -7,12 +7,15 @@ as independent bets.
 """
 from __future__ import annotations
 
-from math import exp, floor
-from pathlib import Path
 import re
 import unicodedata
+from math import exp, floor
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
+from market_source_diagnostics import implied_prob as valid_implied_prob
+from market_source_diagnostics import is_valid_american_odds, win_profit
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data" / "market" / "pitcher_k_historical_raw.csv"
@@ -20,6 +23,7 @@ GRADED = ROOT / "outputs" / "pitcher_k_market_graded.csv"
 OUT = ROOT / "outputs"
 REGULATED = {"fanduel", "draftkings", "betmgm", "betrivers"}
 THRESHOLDS = (0.00, 0.025, 0.05, 0.075, 0.10)
+ALLOW_ALTERNATE_LINES = False
 
 
 def norm_name(v):
@@ -28,14 +32,11 @@ def norm_name(v):
 
 
 def implied_prob(price):
-    x = pd.to_numeric(price, errors="coerce")
-    if pd.isna(x) or x == 0:
-        return np.nan
-    return 100/(x+100) if x > 0 else -x/(-x+100)
+    return valid_implied_prob(price)
 
 
 def profit_for_win(price):
-    return price/100 if price > 0 else 100/(-price)
+    return win_profit(price)
 
 
 def poisson_cdf(k, mu):
@@ -48,7 +49,7 @@ def poisson_cdf(k, mu):
 
 def fair_probs(line, mu):
     if abs(line-round(line)) < 1e-9:
-        k = int(round(line))
+        k = round(line)
         pu = poisson_cdf(k-1, mu)
         pp = max(poisson_cdf(k, mu)-poisson_cdf(k-1, mu), 0.0)
         po = 1-poisson_cdf(k, mu)
@@ -57,8 +58,10 @@ def fair_probs(line, mu):
     return po, pu, pp
 
 
-def build_market(raw, mode):
+def build_market(raw, mode, *, allow_alternate_lines: bool = ALLOW_ALTERNATE_LINES):
     z = raw.copy()
+    if "market_key" in z.columns and not allow_alternate_lines:
+        z = z[~z["market_key"].astype(str).str.lower().eq("pitcher_strikeouts_alternate")].copy()
     z["date"] = pd.to_datetime(z.date, errors="coerce").dt.normalize()
     z["name_key"] = z.pitcher_name.map(norm_name)
     z["sportsbook"] = z.sportsbook.astype(str).str.lower()
@@ -67,21 +70,32 @@ def build_market(raw, mode):
     z["price"] = pd.to_numeric(z.price, errors="coerce")
     if mode == "fanduel": z = z[z.sportsbook.eq("fanduel")]
     else: z = z[z.sportsbook.isin(REGULATED)]
-    z = z[z.side.isin(["over","under"]) & z.line.notna() & z.price.notna()]
+    z = z[z.side.isin(["over", "under"]) & z.line.notna() & z.price.map(is_valid_american_odds)]
+    if z.empty:
+        return pd.DataFrame()
     idx = ["date","name_key","line","sportsbook"]
     w = z.pivot_table(index=idx, columns="side", values="price", aggfunc="last").reset_index()
-    w["over_imp"] = w.get("over", pd.Series(index=w.index,dtype=float)).map(implied_prob)
-    w["under_imp"] = w.get("under", pd.Series(index=w.index,dtype=float)).map(implied_prob)
+    for col in ("over", "under"):
+        if col not in w.columns:
+            w[col] = np.nan
+    w["over_imp"] = w["over"].map(implied_prob)
+    w["under_imp"] = w["under"].map(implied_prob)
+    two_sided = w["over_imp"].notna() & w["under_imp"].notna()
     d = w.over_imp + w.under_imp
-    w["over_nv"] = np.where(d>0,w.over_imp/d,np.nan)
-    w["under_nv"] = np.where(d>0,w.under_imp/d,np.nan)
+    valid_nv = two_sided & d.gt(0)
+    w["over_nv"] = np.where(valid_nv, w.over_imp / d, np.nan)
+    w["under_nv"] = np.where(valid_nv, w.under_imp / d, np.nan)
     rows=[]
     for keys,g in w.groupby(["date","name_key","line"],dropna=False):
+        over_nv_med = float(pd.to_numeric(g.over_nv, errors="coerce").median())
+        under_nv_med = float(pd.to_numeric(g.under_nv, errors="coerce").median())
+        if not (np.isfinite(over_nv_med) and np.isfinite(under_nv_med)):
+            continue
         over=pd.to_numeric(g.get("over"),errors="coerce"); under=pd.to_numeric(g.get("under"),errors="coerce")
         oi=over.idxmax() if over.notna().any() else None; ui=under.idxmax() if under.notna().any() else None
         rows.append({"date":keys[0],"name_key":keys[1],"line":keys[2],
-          "market_over_prob_no_vig":float(pd.to_numeric(g.over_nv,errors="coerce").median()),
-          "market_under_prob_no_vig":float(pd.to_numeric(g.under_nv,errors="coerce").median()),
+          "market_over_prob_no_vig":over_nv_med,
+          "market_under_prob_no_vig":under_nv_med,
           "best_over_price":float(over.loc[oi]) if oi is not None else np.nan,
           "best_over_sportsbook":str(g.loc[oi,"sportsbook"]) if oi is not None else None,
           "best_under_price":float(under.loc[ui]) if ui is not None else np.nan,
@@ -90,17 +104,21 @@ def build_market(raw, mode):
     return pd.DataFrame(rows)
 
 
-def evaluate(raw, base, mode):
-    market=build_market(raw,mode)
+def evaluate(raw, base, mode, *, allow_alternate_lines: bool = ALLOW_ALTERNATE_LINES):
+    market=build_market(raw,mode,allow_alternate_lines=allow_alternate_lines)
+    if market.empty:
+        return pd.DataFrame()
     g=market.merge(base,on=["date","name_key","line"],how="inner")
     rows=[]
     for r in g.itertuples(index=False):
-        po,pu,pp=fair_probs(float(r.line),float(r.projected_k))
-        oe=po-float(r.market_over_prob_no_vig); ue=pu-float(r.market_under_prob_no_vig)
+        mo=float(r.market_over_prob_no_vig); mu=float(r.market_under_prob_no_vig)
+        if not (np.isfinite(mo) and np.isfinite(mu)): continue
+        po, pu, _ = fair_probs(float(r.line), float(r.projected_k))
+        oe=po-mo; ue=pu-mu
         side="OVER" if oe>=ue else "UNDER"; edge=max(oe,ue)
         price=float(r.best_over_price if side=="OVER" else r.best_under_price)
         book=r.best_over_sportsbook if side=="OVER" else r.best_under_sportsbook
-        if not np.isfinite(price): continue
+        if not is_valid_american_odds(price): continue
         if r.actual_k==r.line: result="PUSH"; profit=0.0
         elif (side=="OVER" and r.actual_k>r.line) or (side=="UNDER" and r.actual_k<r.line): result="WIN"; profit=profit_for_win(price)
         else: result="LOSS"; profit=-1.0

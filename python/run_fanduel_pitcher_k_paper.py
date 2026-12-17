@@ -5,16 +5,21 @@ Rules are frozen in docs/FANDUEL_PROSPECTIVE_PROTOCOL.md.
 """
 from __future__ import annotations
 
-from datetime import date
-from math import floor
-from pathlib import Path
 import re
 import unicodedata
+from math import floor
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
-
 from build_pitcher_k_model import build_table
-from run_pitcher_k_props import live_features, poisson_cdf, schedule, selected_component_weight
+from market_source_diagnostics import is_valid_american_odds, today_et
+from run_pitcher_k_props import (
+    live_features,
+    poisson_cdf,
+    schedule,
+    selected_component_weight,
+)
 from test_pitcher_k_ensemble import hgb, specialized_features
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -38,7 +43,7 @@ def profit_for_win(price):
 
 def fair_probs(line,mu):
     if abs(line-round(line))<1e-9:
-        k=int(round(line)); pu=poisson_cdf(k-1,mu); pp=max(poisson_cdf(k,mu)-poisson_cdf(k-1,mu),0.0); po=1-poisson_cdf(k,mu)
+        k=round(line); pu=poisson_cdf(k-1,mu); pp=max(poisson_cdf(k,mu)-poisson_cdf(k-1,mu),0.0); po=1-poisson_cdf(k,mu)
     else:
         cut=floor(line); pu=poisson_cdf(cut,mu); pp=0.0; po=1-pu
     return float(po),float(pu),float(pp)
@@ -70,12 +75,15 @@ def append_history(fresh):
 
 
 def main():
-    day=date.today().isoformat()
-    if not MARKET.exists(): raise SystemExit('Missing free PropLine market snapshot; run fetch_propline_sample.py first.')
-    raw=pd.read_csv(MARKET,low_memory=False)
+    day=today_et()
+    if not MARKET.exists() or MARKET.stat().st_size == 0: raise SystemExit('Missing free PropLine market snapshot; run fetch_propline_sample.py first.')
+    try:
+        raw=pd.read_csv(MARKET,low_memory=False)
+    except pd.errors.EmptyDataError:
+        print('PropLine pitcher-K file is empty.'); return
     if raw.empty: print('No PropLine pitcher-K rows available.'); return
     raw['date']=pd.to_datetime(raw.date,errors='coerce').dt.date.astype('string'); raw['sportsbook']=raw.sportsbook.astype(str).str.strip().str.lower(); raw['side']=raw.side.astype(str).str.strip().str.lower(); raw['line']=pd.to_numeric(raw.line,errors='coerce'); raw['price']=pd.to_numeric(raw.price,errors='coerce')
-    fd=raw[raw.date.eq(day)&raw.sportsbook.eq('fanduel')&raw.side.isin(['over','under'])&raw.line.notna()&raw.price.notna()].copy()
+    fd=raw[raw.date.eq(day)&raw.sportsbook.eq('fanduel')&raw.side.isin(['over','under'])&raw.line.notna()&raw.price.map(is_valid_american_odds)].copy()
     if fd.empty: print(f'No FanDuel pitcher-K quotes found for {day}.'); pd.DataFrame().to_csv(CANDIDATES,index=False); pd.DataFrame().to_csv(SELECTIONS,index=False); return
     live=fit_live_projection(day)
     if live.empty: print(f'No probable MLB starters found for {day}.'); return

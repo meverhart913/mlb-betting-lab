@@ -7,11 +7,11 @@ only and do not alter the frozen selection rule.
 """
 from __future__ import annotations
 
-from datetime import date
 from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from market_source_diagnostics import today_et
 from run_fanduel_hybrid_paper import hybrid_predictions
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,7 +70,7 @@ def add_diagnostics(p: pd.DataFrame, day: str) -> pd.DataFrame:
 
 
 def main() -> None:
-    day = date.today().isoformat()
+    day = today_et()
     projections = hybrid_predictions(day)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     if projections.empty:

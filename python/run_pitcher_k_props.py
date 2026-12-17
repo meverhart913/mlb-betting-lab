@@ -8,7 +8,6 @@ market validation establishes a durable edge.
 """
 from __future__ import annotations
 
-from datetime import date
 from math import exp, floor
 from pathlib import Path
 import re
@@ -19,6 +18,7 @@ import pandas as pd
 import requests
 
 from build_pitcher_k_model import build_table
+from market_source_diagnostics import today_et
 from test_pitcher_k_ensemble import hgb, specialized_features
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -134,11 +134,15 @@ def selected_component_weight() -> float:
 
 
 def main() -> None:
-    day=date.today().isoformat()
+    day=today_et()
     props_path=CURRENT/"pitcher_k_props.csv"
-    if not props_path.exists():
+    if not props_path.exists() or props_path.stat().st_size == 0:
         raise SystemExit("Missing pitcher_k_props.csv; run fetch_pitcher_k_props.py first.")
-    props=pd.read_csv(props_path, low_memory=False)
+    try:
+        props=pd.read_csv(props_path, low_memory=False)
+    except pd.errors.EmptyDataError:
+        print("No current pitcher strikeout props available (empty file).")
+        return
     if props.empty:
         print("No current pitcher strikeout props available.")
         return

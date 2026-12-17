@@ -36,12 +36,15 @@ jobs:
         id: prereq
         shell: bash
         run: |
-          HAS_GAMES="$(python python/check_mlb_slate.py)"
+          TODAY_ET="$(TZ=America/New_York date +%F)"
+          HAS_GAMES="$(python python/check_mlb_slate.py --date "$TODAY_ET")"
           if [ -n "$PROPLINE_API_KEY" ]; then HAS_PROPLINE=true; else HAS_PROPLINE=false; fi
           if [ -n "$THE_ODDS_API_KEY" ]; then HAS_ODDS=true; else HAS_ODDS=false; fi
+          echo "today_et=$TODAY_ET" >> "$GITHUB_OUTPUT"
           echo "has_games=$HAS_GAMES" >> "$GITHUB_OUTPUT"
           echo "has_propline=$HAS_PROPLINE" >> "$GITHUB_OUTPUT"
           echo "has_odds=$HAS_ODDS" >> "$GITHUB_OUTPUT"
+          echo "Target ET date: $TODAY_ET"
           echo "Has regular-season games: $HAS_GAMES"
           echo "PropLine live key configured: $HAS_PROPLINE"
           echo "Odds API current-quote source configured: $HAS_ODDS"
@@ -96,20 +99,42 @@ jobs:
         run: |
           if [ -n "$PROPLINE_API_KEY" ]; then
             echo 'Using PropLine live API.'
-            python python/fetch_propline_live_fanduel.py
-            cp data/market/pitcher_k_live_fanduel.csv data/market/pitcher_k_historical_raw.csv
-          elif [ -n "$THE_ODDS_API_KEY" ]; then
-            echo 'Using credit-aware Odds API current FanDuel main+alt board.'
-            python python/fetch_oddsapi_live_fanduel.py
-            if [ -s data/market/pitcher_k_live_fanduel.csv ]; then
+            python python/fetch_propline_live_fanduel.py || true
+            if [ -f data/market/pitcher_k_live_fanduel.csv ]; then
               cp data/market/pitcher_k_live_fanduel.csv data/market/pitcher_k_historical_raw.csv
-            else
-              echo 'No eligible near-term FanDuel board yet.'
-              : > data/market/pitcher_k_historical_raw.csv
+            fi
+          elif [ -n "$THE_ODDS_API_KEY" ]; then
+            echo 'Using credit-aware Odds API current FanDuel main-line board.'
+            python python/fetch_oddsapi_live_fanduel.py --allow-quota-exit-zero || true
+            if [ -f data/market/pitcher_k_live_fanduel.csv ]; then
+              cp data/market/pitcher_k_live_fanduel.csv data/market/pitcher_k_historical_raw.csv
             fi
           else
-            echo 'No verified-current FanDuel quote source configured. Public PropLine sample is archive-only and will not be used for prospective decisions.'
-            : > data/market/pitcher_k_historical_raw.csv
+            echo 'No verified-current FanDuel quote source configured; recording SOURCE_UNCONFIGURED diagnostics.'
+            python - <<'PY'
+          import sys
+          from pathlib import Path
+          import pandas as pd
+          sys.path.insert(0, 'python')
+          from market_source_diagnostics import (
+              EMPTY_LIVE_FANDUEL_COLUMNS,
+              STATUS_SOURCE_UNCONFIGURED,
+              today_et,
+              write_header_csv,
+              write_source_diagnostics,
+          )
+          write_header_csv(pd.DataFrame(), Path('data/market/pitcher_k_live_fanduel.csv'), EMPTY_LIVE_FANDUEL_COLUMNS)
+          write_header_csv(pd.DataFrame(), Path('data/market/pitcher_k_historical_raw.csv'), EMPTY_LIVE_FANDUEL_COLUMNS)
+          write_source_diagnostics(
+              Path('data/current/fanduel_source_diagnostics.json'),
+              {
+                  'date_et': today_et(),
+                  'source': 'none',
+                  'source_status': STATUS_SOURCE_UNCONFIGURED,
+                  'error': 'Neither PROPLINE_API_KEY nor THE_ODDS_API_KEY is configured.',
+              },
+          )
+          PY
           fi
 
       - name: Persist FanDuel decision-cycle quote for CLV
@@ -159,9 +184,9 @@ jobs:
         run: |
           echo '## FanDuel V2.2/V2.1 pitcher K paper trading' >> "$GITHUB_STEP_SUMMARY"
           echo '' >> "$GITHUB_STEP_SUMMARY"
-          echo 'Research only. No wagers are placed.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Research only. V2.2 frozen (115-start prospective ledger preserved; alternate lines discontinued).' >> "$GITHUB_STEP_SUMMARY"
           echo 'Timing rule: projection and lineup inputs are built before a verified-current decision quote is collected.' >> "$GITHUB_STEP_SUMMARY"
-          echo 'Confirmed lineups use V2.2 lineup-handedness; missing lineups use V2.1 Statcast fallback.' >> "$GITHUB_STEP_SUMMARY"
+          echo "Target ET date: ${{ steps.prereq.outputs.today_et }}" >> "$GITHUB_STEP_SUMMARY"
           echo "PropLine live key: ${{ steps.prereq.outputs.has_propline }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Odds API current source: ${{ steps.prereq.outputs.has_odds }}" >> "$GITHUB_STEP_SUMMARY"
           if [ "${{ steps.prereq.outputs.has_games }}" != "true" ]; then
@@ -171,6 +196,13 @@ jobs:
             cat outputs/fanduel_pitcher_k_daily_report.md >> "$GITHUB_STEP_SUMMARY"
           else
             echo 'No eligible FanDuel selection was generated.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -f data/current/fanduel_source_diagnostics.json ]; then
+            echo '' >> "$GITHUB_STEP_SUMMARY"
+            echo '### Market source & credit diagnostics' >> "$GITHUB_STEP_SUMMARY"
+            echo '```json' >> "$GITHUB_STEP_SUMMARY"
+            cat data/current/fanduel_source_diagnostics.json >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
           fi
           if [ -f outputs/fanduel_pitcher_k_paper_summary.csv ]; then
             echo '' >> "$GITHUB_STEP_SUMMARY"
@@ -210,6 +242,8 @@ jobs:
             outputs/fanduel_pitcher_k_model_version_summary.csv
             data/current/fanduel_pitcher_k_paper_history.csv
             data/current/fanduel_oddsapi_status.csv
+            data/current/fanduel_propline_status.csv
+            data/current/fanduel_source_diagnostics.json
             data/market/pitcher_k_historical_raw.csv
             data/market/pitcher_k_live_fanduel.csv
             data/market/pitcher_k_live_fanduel_all_outcomes.csv
